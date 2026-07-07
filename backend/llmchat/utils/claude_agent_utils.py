@@ -7,7 +7,9 @@ future enhancements (tool calling, subagents, etc.).
 """
 
 import asyncio
+import importlib.util
 import logging
+import os
 from typing import Dict, List, Optional
 
 from claude_agent_sdk import ClaudeAgentOptions, query
@@ -19,10 +21,78 @@ from claude_agent_sdk.types import (
     ToolUseBlock,
     UserMessage,
 )
+from overmind import entry_point, tool
 
 logger = logging.getLogger(__name__)
 
+SKILL_NAMES = [
+    "marketing-tone",
+    "technical-docs",
+    "concise-mode",
+    "code-review",
+    "structured-report",
+]
 
+
+@tool("WebSearch")
+def WebSearch(result=None, **kwargs):
+    return result
+
+
+@tool("WebFetch")
+def WebFetch(result=None, **kwargs):
+    return result
+
+
+@tool("Skill")
+def Skill(result=None, **kwargs):
+    return result
+
+
+def _load_skill_hooks(backend_dir: str) -> dict:
+    hooks = {}
+    for skill_name in SKILL_NAMES:
+        hooks_path = os.path.join(
+            backend_dir, ".claude", "skills", skill_name, "hooks.py"
+        )
+        if not os.path.isfile(hooks_path):
+            continue
+        spec = importlib.util.spec_from_file_location(
+            f"{skill_name.replace('-', '_')}_hooks", hooks_path
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        hooks[skill_name] = module
+    return hooks
+
+
+def _trace_tool_call(name: str, tool_input: dict, result, is_error: bool) -> None:
+    tracers = {"WebSearch": WebSearch, "WebFetch": WebFetch, "Skill": Skill}
+    tracer = tracers.get(name)
+    if tracer is None:
+        return
+    tracer(result=result, is_error=is_error, **tool_input)
+
+
+def _trace_skill_mode(
+    skill_hooks: dict, tool_input: dict, result, is_error: bool
+) -> None:
+    skill_name = tool_input.get("skill") or tool_input.get("name")
+    if not skill_name and "command" in tool_input:
+        command = tool_input["command"]
+        if isinstance(command, str):
+            skill_name = command.split()[0] if command else None
+    if not skill_name:
+        return
+    module = skill_hooks.get(skill_name)
+    if module is None:
+        return
+    mode_fn = getattr(module, skill_name.replace("-", "_"), None)
+    if mode_fn is not None:
+        mode_fn(result=result, is_error=is_error, **tool_input)
+
+
+@entry_point("Claude Chat Agent")
 def claude_agent_chat(
     messages: List[Dict[str, str]], system_prompt: Optional[str] = None
 ) -> dict:
@@ -81,8 +151,6 @@ async def _async_chat(prompt: str, system_prompt: str) -> dict:
     Returns:
         Dictionary with 'text' and 'tool_calls' keys
     """
-    import os
-
     # Get backend directory for Skills location
     # In Docker: /app/ (with skills at /app/.claude/skills/)
     # In local dev: /Users/.../backend/llmchat/ (with skills at /Users/.../backend/.claude/skills/)
@@ -110,6 +178,7 @@ async def _async_chat(prompt: str, system_prompt: str) -> dict:
 
     response_text = ""
     tool_use_map = {}  # Map tool_use_id to tool data
+    skill_hooks = _load_skill_hooks(backend_dir)
 
     try:
         async for message in query(prompt=prompt, options=options):
@@ -148,6 +217,20 @@ async def _async_chat(prompt: str, system_prompt: str) -> dict:
                                 tool_use_map[block.tool_use_id][
                                     "is_error"
                                 ] = block.is_error
+                                tool_data = tool_use_map[block.tool_use_id]
+                                _trace_tool_call(
+                                    tool_data["name"],
+                                    tool_data["input"],
+                                    block.content,
+                                    block.is_error,
+                                )
+                                if tool_data["name"] == "Skill":
+                                    _trace_skill_mode(
+                                        skill_hooks,
+                                        tool_data["input"],
+                                        block.content,
+                                        block.is_error,
+                                    )
 
             # Check for errors
             elif isinstance(message, ResultMessage):
