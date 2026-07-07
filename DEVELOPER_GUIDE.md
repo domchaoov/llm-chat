@@ -8,20 +8,16 @@
 mkdir backend
 cd backend
 
-# Create a virtual environment
-python -m venv .venv
-source .venv/bin/activate
-
-# Install requirements
-poetry install
+# Install requirements (uv creates and manages the virtual environment)
+uv sync
 
 # Create Django project and app
-django-admin startproject llmchat
-python manage.py startapp app
+uv run django-admin startproject llmchat
+uv run python manage.py startapp app
 
 # Make migrations and create database
-python manage.py makemigrations
-python manage.py migrate
+uv run python manage.py makemigrations
+uv run python manage.py migrate
 ```
 
 ## Frontend Setup
@@ -42,8 +38,8 @@ npm run build
 ```
 
 ```bash
-# In the backend directory
-python manage.py runserver
+# In the backend/llmchat directory
+uv run --project .. python manage.py runserver
 ```
 
 The application will now be available at http://localhost:8000

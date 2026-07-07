@@ -28,39 +28,28 @@ build: install
 
 # Variables
 BACKEND_DIR := backend
-PYTHON := python3
-VENV := $(BACKEND_DIR)/.venv
-ACTIVATE := source $(VENV)/bin/activate
 APP_DIR := $(BACKEND_DIR)/llmchat
-DJANGO_MANAGE := $(PYTHON) manage.py
-
-
-
-# Create and activate virtual environment
-venv:
-	@echo "Creating virtual environment..."
-	@if [ ! -d "$(VENV)" ]; then $(PYTHON) -m venv $(VENV); fi
-	@echo "Virtual environment created. Run 'source $(VENV)/bin/activate' to activate."
+DJANGO_MANAGE := uv run --project .. python manage.py
 
 # Install dependencies
-python-install: venv
+python-install:
 	@echo "Installing dependencies..."
-	$(ACTIVATE) && cd $(BACKEND_DIR) && poetry install
+	cd $(BACKEND_DIR) && uv sync
 
 # Run the development server
 runserver: python-install
 	@echo "Starting Django development server..."
-	$(ACTIVATE) && cd $(APP_DIR) && $(DJANGO_MANAGE) runserver
+	cd $(APP_DIR) && $(DJANGO_MANAGE) runserver
 
 # Apply database migrations
 migrate: python-install
 	@echo "Applying database migrations..."
-	$(ACTIVATE) && cd $(APP_DIR) && $(DJANGO_MANAGE) migrate
+	cd $(APP_DIR) && $(DJANGO_MANAGE) migrate
 
 # Create a new migration based on changes to models
 makemigrations: python-install
 	@echo "Creating new migration..."
-	$(ACTIVATE) && cd $(APP_DIR) && $(DJANGO_MANAGE) makemigrations app
+	cd $(APP_DIR) && $(DJANGO_MANAGE) makemigrations app
 
 # Delete the database
 database-delete:
@@ -125,7 +114,6 @@ help:
 	@echo "  make install           - Install dependencies"
 	@echo "  make build             - Build the app for production"
 	@echo "Backend:"
-	@echo "  make venv              - Create a virtual environment"
 	@echo "  make python-install    - Install dependencies"
 	@echo "  make runserver         - Start the development server"
 	@echo "  make migrate           - Apply database migrations"

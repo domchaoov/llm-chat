@@ -14,7 +14,7 @@ RUN apk add --no-cache nodejs npm bash
 # Python
 RUN pip3 install --no-cache-dir --upgrade pip && \
     pip3 install --no-cache-dir --upgrade setuptools && \
-    pip3 install poetry && \
+    pip3 install --no-cache-dir uv && \
     # Cleanup
     echo "Cleaning up..." && \
     rm -vrf /var/cache/apk/*
@@ -24,11 +24,10 @@ RUN npm install -g @anthropic-ai/claude-code && \
     which claude && \
     claude --version || echo "Claude CLI installation failed"
 
-# Poetry
-RUN POETRY_NO_INTERACTION=1 \
-    POETRY_VIRTUALENVS_IN_PROJECT=1 \
-    POETRY_VIRTUALENVS_CREATE=1 \
-    POETRY_CACHE_DIR=/tmp/poetry_cache
+# uv
+ENV UV_PROJECT_ENVIRONMENT=/app/.venv \
+    UV_CACHE_DIR=/tmp/uv_cache \
+    UV_LINK_MODE=copy
 
 WORKDIR /app
 
@@ -43,19 +42,18 @@ RUN npm run build
 
 # Setup backend
 WORKDIR /app
-COPY backend/poetry.lock backend/pyproject.toml /app/
+COPY backend/uv.lock backend/pyproject.toml /app/
 
-RUN poetry config virtualenvs.in-project true && \
-    poetry install --no-root && poetry update setuptools && rm -rf $POETRY_CACHE_DIR
+RUN uv sync --locked
 
 # Copy backend files (frontend build output is already in place)
 COPY backend/llmchat/ /app/
 # Copy Agent Skills
 COPY backend/.claude/ /app/.claude/
 
-RUN poetry install && \
-    poetry run python manage.py makemigrations && \
-    poetry run python manage.py migrate
+RUN uv run python manage.py makemigrations && \
+    uv run python manage.py migrate && \
+    rm -rf $UV_CACHE_DIR
 
 RUN chown -R app:app /app && \
     mkdir -p /home/app && \
@@ -70,4 +68,4 @@ ENV HOME="/home/app"
 
 EXPOSE 8080
 
-CMD ["poetry", "run", "python", "manage.py", "runserver", "0.0.0.0:8080"]
+CMD ["uv", "run", "python", "manage.py", "runserver", "0.0.0.0:8080"]
